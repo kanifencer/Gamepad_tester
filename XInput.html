@@ -1,0 +1,1198 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>XInput入力ビューア</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+  button, select, input[type="range"] { min-height: 2.25rem; }
+  body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+</style>
+<style>
+  :root{
+    color-scheme: light dark;
+    --bg:#e9edf0; --panel:#f7f9fa; --panel2:#eef2f4; --ink:#16202a; --muted:#5d6d7a;
+    --line:#c9d3da; --line2:#aebcc6;
+    --accent:#4d7c0f; --accent-bright:#65a30d; --accent-ink:#ffffff;
+    --amber:#b45309; --red:#dc2626; --blue:#2563eb; --yellow:#ca8a04; --green:#16a34a;
+    --pad-body:#dbe3e9; --pad-edge:#93a5b3; --btn-face:#f2f6f8; --btn-edge:#8fa2b0;
+    --shadow:0 1px 2px rgba(22,32,42,.08), 0 8px 24px rgba(22,32,42,.06);
+    --mono:"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans:"Noto Sans JP", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", system-ui, sans-serif;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0e1319; --panel:#161e27; --panel2:#1b2531; --ink:#e7eef5; --muted:#93a5b5;
+      --line:#2a3745; --line2:#3a4a5c;
+      --accent:#a3e635; --accent-bright:#bef264; --accent-ink:#16202a;
+      --amber:#fbbf24; --red:#f87171; --blue:#60a5fa; --yellow:#facc15; --green:#4ade80;
+      --pad-body:#1e2936; --pad-edge:#43566a; --btn-face:#263444; --btn-edge:#4b6176;
+      --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 28px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; color:var(--ink); font-family:var(--sans); font-size:15px; line-height:1.55;
+    background:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px),
+      var(--bg);
+    background-size:56px 56px, 56px 56px, auto;
+    background-position:center top;
+  }
+  /* soften the graph paper */
+  body::before{content:""; position:fixed; inset:0; background:var(--bg); opacity:.82; pointer-events:none; z-index:0}
+  .wrap{position:relative; z-index:1; max-width:1180px; margin:0 auto; padding:14px 16px 40px}
+  h2{font-size:15px; font-weight:900; letter-spacing:.04em; margin:0}
+  .mono{font-family:var(--mono)}
+  button, select{font-family:var(--sans); font-size:14px; color:var(--ink)}
+  button{
+    appearance:none; border:1px solid var(--line2); background:var(--panel); border-radius:8px;
+    padding:6px 14px; cursor:pointer; font-weight:700;
+  }
+  button:hover{border-color:var(--accent)}
+  button:active{transform:translateY(1px)}
+  button:disabled{opacity:.45; cursor:not-allowed; transform:none}
+  select{
+    appearance:none; border:1px solid var(--line2); background:var(--panel); border-radius:8px;
+    padding:6px 30px 6px 10px; max-width:100%;
+    background-image:linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position:calc(100% - 16px) 55%, calc(100% - 11px) 55%;
+    background-size:5px 5px; background-repeat:no-repeat;
+  }
+  :focus-visible{outline:2px solid var(--accent); outline-offset:2px}
+
+  /* ---------- status bar ---------- */
+  .statusbar{
+    display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px;
+    background:var(--panel); border:1px solid var(--line); border-radius:12px;
+    padding:10px 14px; box-shadow:var(--shadow);
+  }
+  .conn{display:flex; align-items:center; gap:9px; min-width:0}
+  .dot{width:12px; height:12px; border-radius:50%; background:var(--muted); flex:none; box-shadow:inset 0 0 0 2px rgba(0,0,0,.15)}
+  .dot.on{background:var(--green); box-shadow:0 0 0 4px color-mix(in srgb, var(--green) 25%, transparent)}
+  .conn-text{font-weight:900; white-space:nowrap}
+  .pad-id{font-family:var(--mono); font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:46ch}
+  .statusbar .spacer{flex:1}
+  .seg{display:flex; border:1px solid var(--line2); border-radius:9px; overflow:hidden}
+  .seg button{border:0; border-radius:0; background:transparent; padding:6px 16px; color:var(--muted)}
+  .seg button[aria-pressed="true"]{background:var(--accent); color:var(--accent-ink)}
+  .seg button + button{border-left:1px solid var(--line2)}
+
+  /* ---------- layout ---------- */
+  .main-grid{display:grid; grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr); gap:14px; margin-top:14px; align-items:start}
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); padding:16px}
+  .panel-head{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px}
+  .panel-head .sub{color:var(--muted); font-size:12.5px}
+  .panel-head .spacer{flex:1}
+  .panel-head button{padding:4px 12px; font-size:13px}
+
+  /* ---------- controller stage ---------- */
+  .stage{position:relative}
+  .stage svg{display:block; width:100%; height:auto}
+  .empty-note{
+    margin-top:12px; text-align:center;
+    background:color-mix(in srgb, var(--panel) 88%, transparent);
+    border:1px dashed var(--line2); border-radius:10px; padding:12px 16px;
+  }
+  .empty-note strong{display:block; font-size:17px; font-weight:900}
+  .empty-note span{color:var(--muted); font-size:13px}
+  .socd-row{display:flex; gap:8px; flex-wrap:wrap; margin-top:12px}
+  .badge{
+    font-family:var(--mono); font-size:12.5px; font-weight:600; padding:5px 12px; border-radius:999px;
+    border:1px solid var(--line2); color:var(--muted); background:var(--panel2);
+  }
+  .badge.warn{color:var(--amber); border-color:var(--amber); background:color-mix(in srgb, var(--amber) 14%, var(--panel))}
+  .badge.live{color:var(--accent); border-color:var(--accent)}
+
+  /* SVG pad */
+  .pad-body{fill:var(--pad-body); stroke:var(--pad-edge); stroke-width:2.5}
+  .pad-seam{fill:none; stroke:var(--pad-edge); stroke-width:1.4; opacity:.55}
+  .svg-btn{fill:var(--btn-face); stroke:var(--btn-edge); stroke-width:2; transition:fill .05s linear}
+  .svg-btn.on{fill:var(--accent-bright); stroke:var(--accent)}
+  .svg-btn.c-a.on{fill:var(--green)} .svg-btn.c-b.on{fill:var(--red)}
+  .svg-btn.c-x.on{fill:var(--blue)}  .svg-btn.c-y.on{fill:var(--yellow)}
+  .svg-trig{fill:color-mix(in srgb, var(--accent-bright) calc(var(--v,0)*100%), var(--btn-face)); stroke:var(--btn-edge); stroke-width:2}
+  .svg-label{font-family:var(--sans); font-weight:900; fill:var(--ink); text-anchor:middle; dominant-baseline:central; pointer-events:none}
+  .svg-label.small{font-size:13px; font-weight:700; fill:var(--muted)}
+  .svg-label.face{font-size:21px}
+  .stick-base{fill:var(--panel2); stroke:var(--btn-edge); stroke-width:2}
+  .stick-ring{fill:none; stroke:var(--line2); stroke-width:1.4; stroke-dasharray:4 5}
+  .stick-cap{fill:var(--btn-face); stroke:var(--btn-edge); stroke-width:2.5}
+  .stick-cap.on{fill:var(--accent-bright); stroke:var(--accent)}
+  .stick-cross{stroke:var(--line2); stroke-width:1.2}
+
+  /* ---------- leverless ---------- */
+  .leverless{display:none; padding:8px 4px 2px}
+  .stage.mode-leverless .leverless{display:block}
+  .stage.mode-leverless svg{display:none}
+  .ll-grid{display:grid; grid-template-columns:auto 1fr; gap:18px 34px; align-items:start; justify-content:center}
+  .ll-cluster{display:grid; gap:10px; justify-items:center}
+  .ll-row{display:flex; gap:10px; justify-content:center}
+  .ll-btn{
+    width:64px; height:64px; border-radius:50%; border:2px solid var(--btn-edge);
+    background:var(--btn-face); display:flex; flex-direction:column; align-items:center; justify-content:center;
+    font-weight:900; font-size:17px; line-height:1.1; user-select:none; transition:background .05s linear, transform .05s linear;
+  }
+  .ll-btn small{font-family:var(--mono); font-size:10px; font-weight:500; color:var(--muted)}
+  .ll-btn.on{background:var(--accent-bright); border-color:var(--accent); color:#16202a; transform:translateY(2px)}
+  .ll-btn.on small{color:#3f6212}
+  .ll-btn.c-a.on{background:var(--green)} .ll-btn.c-b.on{background:var(--red); color:#fff}
+  .ll-btn.c-x.on{background:var(--blue); color:#fff} .ll-btn.c-y.on{background:var(--yellow)}
+  .ll-btn.dir{font-size:22px}
+  .ll-btn.thumb{width:72px; height:72px}
+  .ll-caption{text-align:center; color:var(--muted); font-size:12.5px; margin-top:4px}
+  .ll-sys{display:flex; gap:10px; justify-content:center; margin-top:16px; flex-wrap:wrap}
+  .ll-sys .ll-btn{width:auto; height:40px; border-radius:999px; padding:0 18px; font-size:13px; flex-direction:row; gap:6px}
+
+  /* ---------- sticks & triggers ---------- */
+  .stick-grid{display:grid; grid-template-columns:1fr 1fr; gap:14px}
+  .stick-box{text-align:center}
+  .stick-box h3{margin:0 0 8px; font-size:13px; font-weight:900; letter-spacing:.06em}
+  .stick-box canvas{width:100%; max-width:190px; aspect-ratio:1; display:block; margin:0 auto;
+    background:var(--panel2); border:1px solid var(--line); border-radius:10px}
+  .readout{font-family:var(--mono); font-size:12.5px; margin-top:9px; line-height:1.75; text-align:left}
+  .readout .k{color:var(--muted); display:inline-block; width:5.2em}
+  .readout .v{font-weight:600; font-variant-numeric:tabular-nums}
+  .trig{margin-top:16px}
+  .trig-row{display:grid; grid-template-columns:34px 1fr 118px; align-items:center; gap:10px; margin-top:8px}
+  .trig-name{font-weight:900; font-size:14px}
+  .bar{height:18px; border:1px solid var(--line2); border-radius:5px; background:var(--panel2); overflow:hidden; position:relative}
+  .bar > i{position:absolute; inset:0; width:0%; background:var(--accent-bright); display:block}
+  .trig-val{font-family:var(--mono); font-size:12.5px; font-variant-numeric:tabular-nums; text-align:right}
+  .axis-row{display:grid; grid-template-columns:64px 1fr 72px; align-items:center; gap:10px; margin-top:8px}
+  .axis-name{font-family:var(--mono); font-size:12.5px; font-weight:600}
+  .axis-bar{height:14px; border:1px solid var(--line2); border-radius:5px; background:var(--panel2); overflow:hidden; position:relative}
+  .axis-bar::after{content:""; position:absolute; left:50%; top:0; bottom:0; width:1px; background:var(--line2)}
+  .axis-bar > i{position:absolute; top:0; bottom:0; left:50%; width:0%; background:var(--accent-bright); display:block}
+  .axis-val{font-family:var(--mono); font-size:12.5px; font-variant-numeric:tabular-nums; text-align:right}
+  .controls{margin-top:18px; border-top:1px solid var(--line); padding-top:14px; display:grid; gap:12px}
+  .ctl-row{display:flex; align-items:center; gap:12px; flex-wrap:wrap}
+  .ctl-row label{font-size:13px; font-weight:700}
+  .ctl-row output{font-family:var(--mono); font-size:13px; font-weight:600; min-width:4ch}
+  input[type="range"]{flex:1; min-width:120px; accent-color:var(--accent)}
+  .hint{color:var(--muted); font-size:12.5px}
+
+  /* ---------- button grid ---------- */
+  .btn-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(128px,1fr)); gap:9px}
+  .btn-card{
+    border:1px solid var(--line); border-radius:10px; padding:9px 11px; background:var(--panel2);
+    transition:background .05s linear, border-color .05s linear;
+  }
+  .btn-card.on{background:color-mix(in srgb, var(--accent-bright) 30%, var(--panel)); border-color:var(--accent)}
+  .btn-card .top{display:flex; justify-content:space-between; align-items:baseline}
+  .btn-card .name{font-weight:900; font-size:16px}
+  .btn-card .idx{font-family:var(--mono); font-size:11px; color:var(--muted)}
+  .btn-card .meta{font-family:var(--mono); font-size:11.5px; color:var(--muted); margin-top:3px; font-variant-numeric:tabular-nums}
+  .btn-card .mini-bar{height:6px; border-radius:3px; background:var(--line); margin-top:7px; overflow:hidden}
+  .btn-card .mini-bar > i{display:block; height:100%; width:0%; background:var(--accent-bright)}
+
+  /* ---------- history ---------- */
+  .lower-grid{display:grid; grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr); gap:14px; margin-top:14px; align-items:start}
+  .chips{
+    display:flex; gap:7px; overflow-x:auto; padding:4px 2px 10px; min-height:58px; align-items:center;
+    scrollbar-width:thin;
+  }
+  .chip{
+    flex:none; font-family:var(--mono); font-weight:600; font-size:15px;
+    border:1px solid var(--line2); background:var(--panel2); border-radius:9px; padding:7px 11px;
+    display:flex; align-items:center; gap:6px; white-space:nowrap;
+  }
+  .chip .arrow{font-size:19px; line-height:1}
+  .chip .num{color:var(--muted); font-size:12px}
+  .chip .plus{color:var(--muted)}
+  .chip .bname{color:var(--accent); font-weight:600}
+  .chips-empty{color:var(--muted); font-size:13.5px}
+  .log{
+    list-style:none; margin:0; padding:0; font-family:var(--mono); font-size:12.5px;
+    max-height:238px; overflow-y:auto; scrollbar-width:thin;
+  }
+  .log li{display:flex; gap:12px; padding:4px 2px; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums}
+  .log .t{color:var(--muted); flex:none}
+  .log .down{color:var(--accent); font-weight:600}
+  .log .up{color:var(--muted)}
+  .log-empty{color:var(--muted); font-family:var(--sans); font-size:13.5px; border:0 !important}
+
+  .raw{font-family:var(--mono); font-size:12.5px; line-height:1.9; word-break:break-all}
+  .raw .k{color:var(--muted)}
+  .foot-note{color:var(--muted); font-size:12.5px; margin-top:14px; line-height:1.8}
+
+  @media (max-width: 880px){
+    .main-grid, .lower-grid{grid-template-columns:1fr}
+    .ll-grid{gap:14px 18px}
+    .ll-btn{width:54px; height:54px; font-size:15px}
+    .ll-btn.thumb{width:62px; height:62px}
+    .pad-id{max-width:100%}
+  }
+  @media (max-width: 620px){
+    .ll-grid{grid-template-columns:1fr; justify-items:center}
+  }
+  @media (max-width: 480px){
+    .wrap{padding:10px 10px 32px}
+    .panel{padding:13px}
+    .ll-btn{width:46px; height:46px; font-size:13px}
+    .ll-btn.dir{font-size:18px}
+    .ll-btn.thumb{width:54px; height:54px}
+    .ll-row{gap:7px}
+    .trig-row{grid-template-columns:30px 1fr 104px}
+    .btn-grid{grid-template-columns:repeat(auto-fill,minmax(104px,1fr))}
+  }
+  @media (prefers-reduced-motion: reduce){
+    *{transition:none !important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- status bar -->
+  <div class="statusbar">
+    <div class="conn" aria-live="polite">
+      <span class="dot" id="connDot"></span>
+      <span class="conn-text" id="connText">未接続</span>
+    </div>
+    <span class="pad-id" id="padId">接続して、どれかボタンを押してください</span>
+    <span class="spacer"></span>
+    <select id="padSelect" aria-label="表示するコントローラー" hidden></select>
+    <button type="button" id="redetect" title="選択を解除してコントローラーを探し直します">再検出</button>
+    <div class="seg" role="group" aria-label="表示レイアウト">
+      <button type="button" id="viewPad" aria-pressed="true">パッド</button>
+      <button type="button" id="viewLeverless" aria-pressed="false">レバーレス</button>
+    </div>
+  </div>
+
+  <div class="main-grid">
+    <!-- controller stage -->
+    <section class="panel" aria-label="コントローラー表示">
+      <div class="stage" id="stage">
+        <svg viewBox="0 0 640 410" role="img" aria-label="Xbox配列コントローラーの入力表示">
+          <!-- triggers / bumpers -->
+          <rect class="svg-trig" id="svgTrig6" x="108" y="14" width="104" height="34" rx="10"></rect>
+          <rect class="svg-trig" id="svgTrig7" x="428" y="14" width="104" height="34" rx="10"></rect>
+          <text class="svg-label small" x="160" y="31">LT</text>
+          <text class="svg-label small" x="480" y="31">RT</text>
+          <rect class="svg-btn" data-btn="4" x="100" y="54" width="120" height="30" rx="15"></rect>
+          <rect class="svg-btn" data-btn="5" x="420" y="54" width="120" height="30" rx="15"></rect>
+          <text class="svg-label small" x="160" y="69">LB</text>
+          <text class="svg-label small" x="480" y="69">RB</text>
+
+          <!-- body -->
+          <path class="pad-body" d="M150 84
+            C110 84 82 112 70 168 C58 224 46 300 58 342 C66 372 96 380 122 358
+            C152 333 176 312 206 304 L434 304 C464 312 488 333 518 358
+            C544 380 574 372 582 342 C594 300 582 224 570 168 C558 112 530 84 490 84
+            C440 84 400 96 320 96 C240 96 200 84 150 84 Z"></path>
+          <path class="pad-seam" d="M96 300 C130 268 168 252 210 248 M544 300 C510 268 472 252 430 248"></path>
+
+          <!-- guide / back / start -->
+          <circle class="svg-btn" data-btn="16" cx="320" cy="128" r="17"></circle>
+          <circle cx="320" cy="128" r="6" fill="none" stroke="var(--muted)" stroke-width="2"></circle>
+          <text class="svg-label small" x="320" y="158">Guide</text>
+          <circle class="svg-btn" data-btn="8" cx="262" cy="140" r="13"></circle>
+          <text class="svg-label small" x="262" y="162">Back</text>
+          <circle class="svg-btn" data-btn="9" cx="378" cy="140" r="13"></circle>
+          <text class="svg-label small" x="378" y="162">Start</text>
+
+          <!-- left stick -->
+          <circle class="stick-base" cx="178" cy="182" r="52"></circle>
+          <circle class="stick-ring" id="dzRingL" cx="178" cy="182" r="14"></circle>
+          <line class="stick-cross" x1="126" y1="182" x2="230" y2="182"></line>
+          <line class="stick-cross" x1="178" y1="130" x2="178" y2="234"></line>
+          <g id="stickL">
+            <circle class="stick-cap" data-btn="10" cx="178" cy="182" r="31"></circle>
+            <circle cx="178" cy="182" r="19" fill="none" stroke="var(--btn-edge)" stroke-width="1.6" opacity=".7"></circle>
+          </g>
+          <text class="svg-label small" x="178" y="252">Lスティック (L3)</text>
+
+          <!-- d-pad -->
+          <g>
+            <path class="svg-btn" data-btn="12" d="M256 232 h36 v34 h-36 z"></path>
+            <path class="svg-btn" data-btn="13" d="M256 302 h36 v34 h-36 z"></path>
+            <path class="svg-btn" data-btn="14" d="M206 266 h50 v36 h-50 z"></path>
+            <path class="svg-btn" data-btn="15" d="M292 266 h50 v36 h-50 z"></path>
+            <rect x="256" y="266" width="36" height="36" fill="var(--btn-face)" stroke="var(--btn-edge)" stroke-width="2"></rect>
+            <text class="svg-label" x="274" y="249" font-size="15">▲</text>
+            <text class="svg-label" x="274" y="319" font-size="15">▼</text>
+            <text class="svg-label" x="231" y="284" font-size="15">◀</text>
+            <text class="svg-label" x="317" y="284" font-size="15">▶</text>
+          </g>
+          <text class="svg-label small" x="274" y="356">十字キー</text>
+
+          <!-- right stick -->
+          <circle class="stick-base" cx="408" cy="272" r="46"></circle>
+          <circle class="stick-ring" id="dzRingR" cx="408" cy="272" r="12"></circle>
+          <line class="stick-cross" x1="362" y1="272" x2="454" y2="272"></line>
+          <line class="stick-cross" x1="408" y1="226" x2="408" y2="318"></line>
+          <g id="stickR">
+            <circle class="stick-cap" data-btn="11" cx="408" cy="272" r="27"></circle>
+            <circle cx="408" cy="272" r="16" fill="none" stroke="var(--btn-edge)" stroke-width="1.6" opacity=".7"></circle>
+          </g>
+          <text class="svg-label small" x="408" y="336">Rスティック (R3)</text>
+
+          <!-- ABXY -->
+          <circle class="svg-btn c-y" data-btn="3" cx="490" cy="138" r="25"></circle>
+          <circle class="svg-btn c-x" data-btn="2" cx="438" cy="192" r="25"></circle>
+          <circle class="svg-btn c-b" data-btn="1" cx="542" cy="192" r="25"></circle>
+          <circle class="svg-btn c-a" data-btn="0" cx="490" cy="246" r="25"></circle>
+          <text class="svg-label face" x="490" y="138">Y</text>
+          <text class="svg-label face" x="438" y="192">X</text>
+          <text class="svg-label face" x="542" y="192">B</text>
+          <text class="svg-label face" x="490" y="246">A</text>
+        </svg>
+
+        <!-- leverless layout -->
+        <div class="leverless" aria-label="レバーレス配列の入力表示">
+          <div class="ll-grid">
+            <div class="ll-cluster">
+              <div class="ll-row">
+                <div class="ll-btn dir" data-dir="left">←</div>
+                <div class="ll-btn dir" data-dir="down">↓</div>
+                <div class="ll-btn dir" data-dir="right">→</div>
+              </div>
+              <div class="ll-row">
+                <div class="ll-btn dir thumb" data-dir="up">↑</div>
+              </div>
+              <div class="ll-caption">方向（十字キー／左スティック）</div>
+            </div>
+            <div class="ll-cluster">
+              <div class="ll-row">
+                <div class="ll-btn c-x" data-btn="2">X<small>#2</small></div>
+                <div class="ll-btn c-y" data-btn="3">Y<small>#3</small></div>
+                <div class="ll-btn" data-btn="5">RB<small>#5</small></div>
+                <div class="ll-btn" data-btn="7">RT<small>#7</small></div>
+              </div>
+              <div class="ll-row">
+                <div class="ll-btn c-a" data-btn="0">A<small>#0</small></div>
+                <div class="ll-btn c-b" data-btn="1">B<small>#1</small></div>
+                <div class="ll-btn" data-btn="4">LB<small>#4</small></div>
+                <div class="ll-btn" data-btn="6">LT<small>#6</small></div>
+              </div>
+              <div class="ll-caption">アクションボタン（XInput名）</div>
+            </div>
+          </div>
+          <div class="ll-sys">
+            <div class="ll-btn" data-btn="8">Back</div>
+            <div class="ll-btn" data-btn="16">Guide</div>
+            <div class="ll-btn" data-btn="9">Start</div>
+            <div class="ll-btn" data-btn="10">L3</div>
+            <div class="ll-btn" data-btn="11">R3</div>
+          </div>
+        </div>
+
+        <div class="empty-note" id="emptyNote">
+          <strong>ボタンを押して認識させてください</strong>
+          <span>ブラウザの仕様で、接続しただけでは表示されません。XInput対応パッド／レバーレス等を接続し、どれかボタンを押すと入力が表示されます。別のパッドを刺すと自動でそちらに切り替わります。切り替わらない場合は、そのパッドのボタンを押すか「再検出」を押してください。</span>
+        </div>
+      </div>
+
+      <div class="socd-row">
+        <span class="badge" id="badgeLive">入力待ち</span>
+        <span class="badge" id="badgeMapping" hidden>標準マッピング</span>
+        <span class="badge" id="badgeDir">方向: 5（ニュートラル）</span>
+        <span class="badge" id="badgeSocdH">←+→ 同時押し</span>
+        <span class="badge" id="badgeSocdV">↑+↓ 同時押し</span>
+        <span class="badge" id="badgePoll">表示更新: — Hz</span>
+      </div>
+    </section>
+
+    <!-- sticks / triggers / controls -->
+    <section class="panel" aria-label="スティックとトリガー">
+      <div class="panel-head">
+        <h2>スティック</h2>
+        <span class="sub">軌跡つきプロット／点線がデッドゾーン</span>
+        <span class="spacer"></span>
+        <button type="button" id="resetMax">最大値をリセット</button>
+      </div>
+      <div class="stick-grid">
+        <div class="stick-box">
+          <h3>左スティック</h3>
+          <canvas id="plotL" width="320" height="320" aria-label="左スティックの位置プロット"></canvas>
+          <div class="readout" id="readL"></div>
+        </div>
+        <div class="stick-box">
+          <h3>右スティック</h3>
+          <canvas id="plotR" width="320" height="320" aria-label="右スティックの位置プロット"></canvas>
+          <div class="readout" id="readR"></div>
+        </div>
+      </div>
+
+      <div class="trig">
+        <div class="panel-head" style="margin-bottom:2px"><h2>トリガー</h2><span class="sub">0–255 は XInput 換算</span></div>
+        <div class="trig-row">
+          <span class="trig-name">LT</span>
+          <div class="bar"><i id="barLT"></i></div>
+          <span class="trig-val" id="valLT">0.000 / 0</span>
+        </div>
+        <div class="trig-row">
+          <span class="trig-name">RT</span>
+          <div class="bar"><i id="barRT"></i></div>
+          <span class="trig-val" id="valRT">0.000 / 0</span>
+        </div>
+        <div id="extraAxes" hidden>
+          <div class="panel-head" style="margin:14px 0 2px"><h2>追加の軸</h2><span class="sub">標準4軸より多いパッド用（中央が0）</span></div>
+          <div id="extraAxesRows"></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="ctl-row">
+          <label for="dzRange">デッドゾーン／方向判定</label>
+          <input type="range" id="dzRange" min="0.05" max="0.60" step="0.01" value="0.30">
+          <output id="dzOut" for="dzRange">0.30</output>
+        </div>
+        <div class="ctl-row">
+          <label for="dirSource">方向の入力元</label>
+          <select id="dirSource">
+            <option value="both" selected>十字キー＋左スティック</option>
+            <option value="dpad">十字キーのみ</option>
+            <option value="stick">左スティックのみ</option>
+          </select>
+        </div>
+        <div class="ctl-row">
+          <label>振動テスト</label>
+          <button type="button" id="vibWeak" disabled>弱（右モーター）</button>
+          <button type="button" id="vibStrong" disabled>強（左モーター）</button>
+          <span class="hint" id="vibHint">対応パッド接続時に有効</span>
+        </div>
+        <div class="ctl-row">
+          <button type="button" id="copySnap">現在の状態をJSONでコピー</button>
+          <span class="hint" id="copyMsg"></span>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- buttons -->
+  <section class="panel" style="margin-top:14px" aria-label="ボタン一覧">
+    <div class="panel-head">
+      <h2>ボタン</h2>
+      <span class="sub">接続中のパッドの全ボタン（#は Gamepad API のインデックス）／押下回数はチャタリング確認用</span>
+      <span class="spacer"></span>
+      <button type="button" id="resetCounts">回数をリセット</button>
+    </div>
+    <div class="btn-grid" id="btnGrid"></div>
+  </section>
+
+  <div class="lower-grid">
+    <!-- history -->
+    <section class="panel" aria-label="入力履歴">
+      <div class="panel-head">
+        <h2>入力履歴</h2>
+        <span class="sub">テンキー表記（5=ニュートラル、6=→、2=↓、3=↘ …）</span>
+        <span class="spacer"></span>
+        <button type="button" id="clearHistory">履歴をクリア</button>
+      </div>
+      <div class="chips" id="chips"><span class="chips-empty">方向入力やボタン押下がここに並びます（例: ↓ ↘ → + A で波動拳）</span></div>
+      <ul class="log" id="log"><li class="log-empty">押下／離上の詳細ログがここに出ます。</li></ul>
+    </section>
+
+    <!-- raw -->
+    <section class="panel" aria-label="生データ">
+      <div class="panel-head"><h2>生データ</h2><span class="sub">Gamepad API の値そのまま</span></div>
+      <div class="raw" id="rawBox">未接続</div>
+      <p class="foot-note">
+        ブラウザでは軸は −1〜+1、トリガーは 0〜1 に正規化されて渡されます。併記している −32768〜32767／0〜255 は
+        XInput のレンジへ換算した目安です（Y軸はブラウザが下向き正、XInput が上向き正のため符号を反転しています）。
+        XInput 標準デッドゾーンは左スティック約0.24、右スティック約0.27です。
+        別のパッドを刺したり、別のパッドで入力したりすると、表示は自動でそのパッドに切り替わります
+        （上のプルダウンで手動選択もできます）。
+      </p>
+    </section>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  var BTN_NAMES = ["A","B","X","Y","LB","RB","LT","RT","Back","Start","L3","R3","十字↑","十字↓","十字←","十字→","Guide"];
+  var ARROWS = {1:"↙",2:"↓",3:"↘",4:"←",5:"・",6:"→",7:"↖",8:"↑",9:"↗"};
+
+  var $ = function(id){ return document.getElementById(id); };
+  var stage=$("stage"), connDot=$("connDot"), connText=$("connText"), padIdEl=$("padId"),
+      padSelect=$("padSelect"), emptyNote=$("emptyNote"),
+      badgeDir=$("badgeDir"), badgeSocdH=$("badgeSocdH"), badgeSocdV=$("badgeSocdV"), badgePoll=$("badgePoll"), badgeLive=$("badgeLive"), badgeMapping=$("badgeMapping"),
+      extraAxes=$("extraAxes"), extraAxesRows=$("extraAxesRows"),
+      dzRange=$("dzRange"), dzOut=$("dzOut"), dirSource=$("dirSource"),
+      chipsEl=$("chips"), logEl=$("log"), rawBox=$("rawBox"),
+      barLT=$("barLT"), barRT=$("barRT"), valLT=$("valLT"), valRT=$("valRT"),
+      readL=$("readL"), readR=$("readR"),
+      vibWeak=$("vibWeak"), vibStrong=$("vibStrong"), vibHint=$("vibHint");
+
+  /* ---------- view toggle ---------- */
+  function setView(leverless){
+    stage.classList.toggle("mode-leverless", leverless);
+    $("viewPad").setAttribute("aria-pressed", String(!leverless));
+    $("viewLeverless").setAttribute("aria-pressed", String(leverless));
+  }
+  $("viewPad").addEventListener("click", function(){ setView(false); });
+  $("viewLeverless").addEventListener("click", function(){ setView(true); });
+
+  /* ---------- button cards ---------- */
+  // Rebuilt to match the connected pad: a different pad may have more (or
+  // fewer) buttons than the 17 of the standard mapping, and every one of
+  // them must be visible, not just the first 17.
+  var btnGrid=$("btnGrid"), cards=[], cardCount=0;
+  function buildCards(n){
+    if(n===cardCount) return;
+    cardCount=n;
+    btnGrid.innerHTML="";
+    cards=[];
+    for(var i=0;i<n;i++){
+      var d=document.createElement("div");
+      d.className="btn-card";
+      d.innerHTML='<div class="top"><span class="name"></span><span class="idx">#'+i+'</span></div>'+
+        '<div class="meta">value 0.000 ・ 0回</div><div class="mini-bar"><i></i></div>';
+      d.querySelector(".name").textContent=BTN_NAMES[i]||("ボタン"+i);
+      btnGrid.appendChild(d);
+      cards.push({root:d, meta:d.querySelector(".meta"), bar:d.querySelector(".mini-bar > i"), lastMeta:""});
+    }
+  }
+  buildCards(BTN_NAMES.length);
+
+  /* ---------- extra axes (axes[4..]) ---------- */
+  var axisRows=[], axisRowCount=-1;
+  function buildAxisRows(totalAxes){
+    var extra=Math.max(0, totalAxes-4);
+    if(extra===axisRowCount) return;
+    axisRowCount=extra;
+    extraAxes.hidden = extra===0;
+    extraAxesRows.innerHTML="";
+    axisRows=[];
+    for(var i=0;i<extra;i++){
+      var row=document.createElement("div");
+      row.className="axis-row";
+      row.innerHTML='<span class="axis-name">axes['+(i+4)+']</span>'+
+        '<div class="axis-bar"><i></i></div><span class="axis-val">0.000</span>';
+      extraAxesRows.appendChild(row);
+      axisRows.push({bar:row.querySelector(".axis-bar > i"), val:row.querySelector(".axis-val")});
+    }
+  }
+  buildAxisRows(4);
+
+  /* ---------- state ---------- */
+  var selectedIndex=null, selectedPadId=null;
+  var manualSelection=false;   // user picked a pad in the select (until another pad is used/plugged in)
+  var awaitingInput=false, awaitingSince=0, receivedInput=false;
+  var knownPads={};            // "index|id" -> true, for spotting a newly plugged pad
+  var prevPadState={};         // index -> {id, timestamp, pressed:[], values:[], axes:[]}
+  var seenAnyPad=false;
+  var prevPressed=[], counts=[];
+  for(var i=0;i<64;i++){ prevPressed.push(false); counts.push(0); }
+  var prevDir=5, prevPadKey=null, padListSig="";
+  var trailL=[], trailR=[];
+  var maxMagL=0, maxMagR=0;
+  var startTime=performance.now();
+  var frames=0, lastPollT=performance.now(), pollHz=0;
+  var lastSnapshot=null;
+
+  var svgBtns=document.querySelectorAll("[data-btn]");
+  var llDirs={};
+  document.querySelectorAll("[data-dir]").forEach(function(el){ llDirs[el.getAttribute("data-dir")]=el; });
+
+  function fmtTime(ms){
+    var s=ms/1000, m=Math.floor(s/60), sec=s-m*60;
+    return (m<10?"0":"")+m+":"+(sec<10?"0":"")+sec.toFixed(3);
+  }
+  function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+  function xinputAxis(v){ return clamp(Math.round(v*32767), -32768, 32767); }
+
+  /* ---------- history / log ---------- */
+  var chipCount=0;
+  function addChip(dir, btnNames){
+    if(chipCount===0) chipsEl.innerHTML="";
+    var c=document.createElement("span");
+    c.className="chip";
+    var html='<span class="arrow">'+ARROWS[dir]+'</span><span class="num">'+dir+'</span>';
+    btnNames.forEach(function(n){ html+='<span class="plus">+</span><span class="bname">'+n+'</span>'; });
+    c.innerHTML=html;
+    chipsEl.appendChild(c);
+    chipCount++;
+    while(chipsEl.children.length>60) chipsEl.removeChild(chipsEl.firstChild);
+    chipsEl.scrollLeft=chipsEl.scrollWidth;
+  }
+  var logCount=0;
+  function addLog(text, cls){
+    if(logCount===0) logEl.innerHTML="";
+    var li=document.createElement("li");
+    var t=document.createElement("span"); t.className="t"; t.textContent=fmtTime(performance.now()-startTime);
+    var b=document.createElement("span"); b.className=cls||""; b.textContent=text;
+    li.appendChild(t); li.appendChild(b);
+    logEl.insertBefore(li, logEl.firstChild);
+    logCount++;
+    while(logEl.children.length>100) logEl.removeChild(logEl.lastChild);
+  }
+  $("clearHistory").addEventListener("click", function(){
+    chipsEl.innerHTML='<span class="chips-empty">方向入力やボタン押下がここに並びます（例: ↓ ↘ → + A で波動拳）</span>';
+    logEl.innerHTML='<li class="log-empty">押下／離上の詳細ログがここに出ます。</li>';
+    chipCount=0; logCount=0; startTime=performance.now();
+  });
+  $("resetCounts").addEventListener("click", function(){
+    for(var i=0;i<counts.length;i++) counts[i]=0;
+  });
+  $("resetMax").addEventListener("click", function(){ maxMagL=0; maxMagR=0; trailL=[]; trailR=[]; });
+
+  /* ---------- deadzone ---------- */
+  function deadzone(){ return parseFloat(dzRange.value); }
+  function syncDz(){
+    dzOut.textContent=deadzone().toFixed(2);
+    $("dzRingL").setAttribute("r", String(52*deadzone()));
+    $("dzRingR").setAttribute("r", String(46*deadzone()));
+  }
+  dzRange.addEventListener("input", syncDz);
+  syncDz();
+
+  /* ---------- pad selection ---------- */
+  padSelect.addEventListener("change", function(){
+    selectedIndex=parseInt(padSelect.value,10);
+    selectedPadId=null;
+    manualSelection=true;
+    awaitingInput=true; awaitingSince=performance.now(); receivedInput=false;
+    resetEdgeState();
+  });
+  function resetEdgeState(){
+    for(var i=0;i<prevPressed.length;i++) prevPressed[i]=false;
+    prevDir=5; trailL=[]; trailR=[]; maxMagL=0; maxMagR=0;
+  }
+  function padKey(p){ return p.index+"|"+p.id; }
+  // Switch the display to this pad. Works even when the new pad reuses the
+  // old pad's index (same slot, different device): identity is index+id.
+  function selectPad(pad, reason){
+    if(!pad) return;
+    var changed = selectedIndex!==pad.index || selectedPadId!==pad.id;
+    selectedIndex=pad.index;
+    if(selectedPadId!==pad.id){
+      // A different physical pad: press counts from the previous one would
+      // be meaningless, so start them over.
+      for(var i=0;i<counts.length;i++) counts[i]=0;
+    }
+    selectedPadId=pad.id;
+    padSelect.value=String(pad.index);
+    if(changed) resetEdgeState();
+    if(reason) addLog(reason, "down");
+  }
+  window.addEventListener("gamepadconnected", function(e){
+    // Follow the pad that was just plugged in / woken up. But do not rely on
+    // this event alone: it does not fire for a pad that was already
+    // connected before the page got focus, and some browsers coalesce a
+    // swap. The frame loop also spots newly appearing pads and fresh input
+    // on any pad, so a different pad is adopted either way.
+    manualSelection=false;
+    padListSig="";
+    knownPads[padKey(e.gamepad)]=true;
+    awaitingInput=true; awaitingSince=performance.now(); receivedInput=false;
+    selectPad(e.gamepad, null);
+    resetEdgeState();
+    addLog("接続: #"+e.gamepad.index+" "+e.gamepad.id, "down");
+  });
+  window.addEventListener("gamepaddisconnected", function(e){
+    addLog("切断: #"+e.gamepad.index+" "+e.gamepad.id, "up");
+    delete knownPads[padKey(e.gamepad)];
+    delete prevPadState[e.gamepad.index];
+    padListSig="";
+    if(selectedIndex===e.gamepad.index){
+      selectedIndex=null; selectedPadId=null; manualSelection=false;
+      awaitingInput=false; receivedInput=false;
+      resetEdgeState();
+    }
+  });
+  $("redetect").addEventListener("click", function(){
+    // Forget everything known so the next frame treats the currently
+    // connected pads as newly found and re-applies the display to one.
+    selectedIndex=null; selectedPadId=null; manualSelection=false; padListSig="";
+    knownPads={}; prevPadState={}; seenAnyPad=false;
+    awaitingInput=true; awaitingSince=performance.now(); receivedInput=false;
+    resetEdgeState();
+    addLog("再検出しました。どれかボタンを押してください", "down");
+  });
+  // Coming back to the page (after replugging, alt-tabbing, …) can leave the
+  // pad list stale; force it to rebuild on the next frame.
+  window.addEventListener("focus", function(){ padListSig=""; });
+  document.addEventListener("visibilitychange", function(){
+    if(document.visibilityState==="visible") padListSig="";
+  });
+
+  function refreshPadList(pads){
+    var sig=pads.map(function(p){ return p.index+":"+p.id; }).join("|");
+    if(sig===padListSig) return;
+    padListSig=sig;
+    padSelect.innerHTML="";
+    pads.forEach(function(p){
+      var o=document.createElement("option");
+      o.value=String(p.index);
+      o.textContent="#"+p.index+" "+p.id;
+      padSelect.appendChild(o);
+    });
+    padSelect.hidden = pads.length<2;
+    if(selectedIndex!==null) padSelect.value=String(selectedIndex);
+  }
+
+  /* ---------- stick plot ---------- */
+  function drawPlot(canvas, x, y, trail, dz, active){
+    var ctx=canvas.getContext("2d");
+    var W=canvas.width, C=W/2, R=C-14;
+    var styles=getComputedStyle(document.documentElement);
+    var line=styles.getPropertyValue("--line2").trim()||"#888";
+    var accent=styles.getPropertyValue("--accent").trim()||"#65a30d";
+    var muted=styles.getPropertyValue("--muted").trim()||"#888";
+    ctx.clearRect(0,0,W,W);
+    // grid
+    ctx.strokeStyle=line; ctx.lineWidth=1; ctx.globalAlpha=.55;
+    [-0.5,0,0.5].forEach(function(g){
+      ctx.beginPath(); ctx.moveTo(C+g*R, C-R); ctx.lineTo(C+g*R, C+R); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(C-R, C+g*R); ctx.lineTo(C+R, C+g*R); ctx.stroke();
+    });
+    ctx.globalAlpha=1;
+    // outer circle + deadzone
+    ctx.strokeStyle=muted; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.arc(C,C,R,0,Math.PI*2); ctx.stroke();
+    ctx.strokeStyle=line; ctx.setLineDash([5,6]);
+    ctx.beginPath(); ctx.arc(C,C,R*dz,0,Math.PI*2); ctx.stroke();
+    ctx.setLineDash([]);
+    // trail
+    if(trail.length>1){
+      ctx.strokeStyle=accent; ctx.lineWidth=2.5; ctx.lineJoin="round";
+      for(var i=1;i<trail.length;i++){
+        ctx.globalAlpha=(i/trail.length)*0.75;
+        ctx.beginPath();
+        ctx.moveTo(C+trail[i-1].x*R, C+trail[i-1].y*R);
+        ctx.lineTo(C+trail[i].x*R, C+trail[i].y*R);
+        ctx.stroke();
+      }
+      ctx.globalAlpha=1;
+    }
+    // vector + dot
+    var px=C+clamp(x,-1,1)*R, py=C+clamp(y,-1,1)*R;
+    ctx.strokeStyle=accent; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(C,C); ctx.lineTo(px,py); ctx.stroke();
+    ctx.fillStyle=active?accent:muted;
+    ctx.beginPath(); ctx.arc(px,py,9,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle=muted;
+    ctx.beginPath(); ctx.arc(C,C,3,0,Math.PI*2); ctx.fill();
+  }
+
+  function stickReadout(el, label, x, y, maxMag, dz){
+    var mag=Math.sqrt(x*x+y*y);
+    var ang = mag>dz ? Math.round((Math.atan2(-y,x)*180/Math.PI+360)%360)+"°" : "—";
+    var html =
+      '<div><span class="k">'+label+'X</span><span class="v">'+x.toFixed(3)+'</span> <span class="k" style="width:auto">XInput</span> <span class="v">'+xinputAxis(x)+'</span></div>'+
+      '<div><span class="k">'+label+'Y</span><span class="v">'+y.toFixed(3)+'</span> <span class="k" style="width:auto">XInput</span> <span class="v">'+xinputAxis(-y)+'</span></div>'+
+      '<div><span class="k">大きさ</span><span class="v">'+mag.toFixed(3)+'</span> <span class="k" style="width:auto">角度</span> <span class="v">'+ang+'</span></div>'+
+      '<div><span class="k">最大</span><span class="v">'+maxMag.toFixed(3)+'</span> '+(mag<=dz?'<span class="k" style="width:auto">DZ内</span>':'<span class="k" style="width:auto">入力中</span>')+'</div>';
+    if(el._html!==html){ el.innerHTML=html; el._html=html; }
+  }
+
+  /* ---------- vibration / copy ---------- */
+  function currentPad(){
+    if(selectedIndex===null) return null;
+    var pads=navigator.getGamepads ? navigator.getGamepads() : [];
+    return pads[selectedIndex] || null;
+  }
+  function vibrate(strong, weak){
+    var pad=currentPad();
+    if(!pad || !pad.vibrationActuator) return;
+    try{
+      var p=pad.vibrationActuator.playEffect("dual-rumble",{
+        startDelay:0, duration:450, strongMagnitude:strong, weakMagnitude:weak
+      });
+      if(p && p.catch) p.catch(function(){ vibHint.textContent="振動を実行できませんでした"; });
+    }catch(err){ vibHint.textContent="振動を実行できませんでした"; }
+  }
+  vibWeak.addEventListener("click", function(){ vibrate(0, 0.8); });
+  vibStrong.addEventListener("click", function(){ vibrate(0.9, 0); });
+
+  $("copySnap").addEventListener("click", function(){
+    var msg=$("copyMsg");
+    if(!lastSnapshot){ msg.textContent="未接続です"; return; }
+    var text=JSON.stringify(lastSnapshot, null, 2);
+    function done(ok){ msg.textContent= ok ? "コピーしました" : "コピーできませんでした"; }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){done(true);}, function(){done(false);});
+    }else done(false);
+  });
+
+  /* ---------- main loop ---------- */
+  function setText(el, s){ if(el._t!==s){ el.textContent=s; el._t=s; } }
+
+  // The loop must survive anything: an exception or a stalled rAF (page
+  // hidden while replugging, browser throttling) used to leave a recognised
+  // pad with a frozen display. Wrap the body, and watchdog-restart the loop
+  // if frames stop while the page is visible.
+  var loopGen=0, lastFrameAt=performance.now(), lastErrorMsg="";
+  function startLoop(){
+    var gen=++loopGen;
+    lastFrameAt=performance.now();
+    requestAnimationFrame(function(){ frame(gen); });
+  }
+  function frame(gen){
+    if(gen!==loopGen) return;
+    requestAnimationFrame(function(){ frame(gen); });
+    lastFrameAt=performance.now();
+    try{
+      frameBody();
+    }catch(err){
+      var msg=(err && err.message) ? err.message : String(err);
+      if(msg!==lastErrorMsg){
+        lastErrorMsg=msg;
+        addLog("表示エラー: "+msg, "up");
+        badgeLive.className="badge warn";
+        setText(badgeLive, "表示エラー（再検出を押してください）");
+      }
+      if(window.console && console.error) console.error(err);
+    }
+  }
+  setInterval(function(){
+    if(document.visibilityState==="visible" && performance.now()-lastFrameAt>2000) startLoop();
+  }, 1000);
+
+  function padHasInput(p, dz){
+    var bs=p.buttons||[], as=p.axes||[], i;
+    for(i=0;i<bs.length;i++) if(bs[i].pressed || bs[i].value>0.15) return true;
+    for(i=0;i<as.length;i++) if(Math.abs(as[i])>dz) return true;
+    return false;
+  }
+
+  // Fresh activity on a pad, judged from the values themselves — not from
+  // Gamepad.timestamp, which some pads/browsers leave frozen. A button
+  // going down, a trigger crossing its threshold, or a stick leaving the
+  // deadzone all count; idle drift/jitter does not, so a resting pad cannot
+  // steal the display.
+  function padJustActivated(p, prev, dz){
+    if(!prev || prev.id!==p.id) return false;
+    var bs=p.buttons||[], as=p.axes||[], i;
+    for(i=0;i<bs.length;i++){
+      if(bs[i].pressed && !prev.pressed[i]) return true;
+      if(bs[i].value>0.15 && !(prev.values[i]>0.15)) return true;
+    }
+    for(i=0;i<as.length;i++){
+      var was=Math.abs(prev.axes[i]||0), is=Math.abs(as[i]||0);
+      if(is>dz && was<=dz) return true;
+      // Hat-switch / d-pad axes jump between -1/0/1 (or stepped values).
+      if(i>=4 && Math.abs((as[i]||0)-(prev.axes[i]||0))>0.4 && is>0.4) return true;
+    }
+    return false;
+  }
+  function snapshotPad(p){
+    var bs=p.buttons||[], as=p.axes||[], pressed=[], values=[], axes=[], i;
+    for(i=0;i<bs.length;i++){ pressed.push(!!bs[i].pressed); values.push(bs[i].value||0); }
+    for(i=0;i<as.length;i++) axes.push(as[i]||0);
+    return {id:p.id, timestamp:p.timestamp, pressed:pressed, values:values, axes:axes};
+  }
+
+  function frameBody(){
+    frames++;
+    var now=performance.now();
+    if(now-lastPollT>=500){
+      pollHz=Math.round(frames*1000/(now-lastPollT));
+      frames=0; lastPollT=now;
+      setText(badgePoll, "表示更新: "+pollHz+" Hz");
+    }
+
+    var rawPads = navigator.getGamepads ? navigator.getGamepads() : [];
+    var pads=[];
+    for(var i=0;i<rawPads.length;i++) if(rawPads[i] && rawPads[i].connected) pads.push(rawPads[i]);
+    refreshPadList(pads);
+
+    var dz=deadzone();
+
+    // Adopt a different pad reliably. Three independent signals, because
+    // any one of them can be missing depending on the browser/pad:
+    //  1. a pad key (index+id) that was not in the list last frame — a newly
+    //     plugged pad, including one reusing the old pad's index;
+    //  2. fresh input (button edge / stick leaving the deadzone) on a pad
+    //     other than the one displayed — covers pads that were already
+    //     connected before the page focused, where no connect event fires;
+    //  3. the displayed pad disappearing from the list.
+    // The old code required Gamepad.timestamp to change, which left the
+    // display bound to the previous pad for pads that keep it frozen.
+    var newPads=[], activePad=null, currentKeys={};
+    for(var k=0;k<pads.length;k++){
+      var p=pads[k], key=padKey(p), prev=prevPadState[p.index];
+      currentKeys[key]=true;
+      // Same index and id but the timestamp went backwards: the device was
+      // swapped for an identical one between frames. Treat as newly found.
+      var swappedIdentical = prev && prev.id===p.id &&
+        typeof p.timestamp==="number" && typeof prev.timestamp==="number" &&
+        p.timestamp < prev.timestamp - 1;
+      if(!knownPads[key] || swappedIdentical) newPads.push(p);
+      if(!activePad && padJustActivated(p, prev, dz)) activePad=p;
+    }
+    // Remember every pad's state for next frame; forget vanished pads so a
+    // replug counts as newly found again.
+    var nextPrev={};
+    for(var m=0;m<pads.length;m++) nextPrev[pads[m].index]=snapshotPad(pads[m]);
+    prevPadState=nextPrev;
+    knownPads=currentKeys;
+
+    var pad=null;
+    if(selectedIndex!==null){
+      for(var j=0;j<pads.length;j++){
+        if(pads[j].index===selectedIndex &&
+           (selectedPadId===null || pads[j].id===selectedPadId)) pad=pads[j];
+      }
+    }
+
+    if(newPads.length){
+      // Prefer a new pad that is already being used; on first sight of
+      // several pads at once take the first, otherwise the one just added.
+      var target=null;
+      if(activePad && newPads.indexOf(activePad)>=0) target=activePad;
+      if(!target){
+        for(var n=0;n<newPads.length;n++) if(padHasInput(newPads[n], dz)){ target=newPads[n]; break; }
+      }
+      if(!target) target = seenAnyPad ? newPads[newPads.length-1] : newPads[0];
+      var isSwitch = pad && (pad.index!==target.index || pad.id!==target.id);
+      manualSelection=false;
+      selectPad(target, isSwitch
+        ? "新しいパッド #"+target.index+" に切り替えました: "+target.id
+        : null);
+      pad=target;
+      awaitingInput=true; awaitingSince=now;
+      receivedInput=padHasInput(target, dz);
+    }else if(activePad && (!pad || activePad.index!==pad.index || activePad.id!==pad.id)){
+      // Input on another pad wins even over a manual dropdown choice:
+      // the pad being used is the one to display.
+      manualSelection=false;
+      selectPad(activePad, "入力のあるパッド #"+activePad.index+" に切り替えました: "+activePad.id);
+      pad=activePad;
+      awaitingInput=false; receivedInput=true;
+    }
+    if(pads.length) seenAnyPad=true;
+    if(!pad && pads.length){
+      pad=activePad || pads[0];
+      selectPad(pad, null);
+    }
+    if(!pad){ selectedIndex=null; selectedPadId=null; }
+    if(pad && selectedPadId===null) selectedPadId=pad.id;
+
+    if(!pad){
+      connDot.className="dot";
+      setText(connText,"未接続");
+      setText(padIdEl,"接続して、どれかボタンを押してください");
+      emptyNote.style.display="";
+      vibWeak.disabled=true; vibStrong.disabled=true;
+      setText(vibHint,"対応パッド接続時に有効");
+      svgBtns.forEach(function(el){ el.classList.remove("on"); });
+      Object.keys(llDirs).forEach(function(k){ llDirs[k].classList.remove("on"); });
+      $("svgTrig6").style.setProperty("--v",0);
+      $("svgTrig7").style.setProperty("--v",0);
+      $("stickL").removeAttribute("transform");
+      $("stickR").removeAttribute("transform");
+      drawPlot($("plotL"),0,0,[],dz,false);
+      drawPlot($("plotR"),0,0,[],dz,false);
+      stickReadout(readL,"L",0,0,0,dz);
+      stickReadout(readR,"R",0,0,0,dz);
+      barLT.style.width="0%"; barRT.style.width="0%";
+      setText(valLT,"0.000 / 0"); setText(valRT,"0.000 / 0");
+      cards.forEach(function(c, idx){
+        c.root.classList.remove("on"); c.bar.style.width="0%";
+        var meta="value 0.000 ・ "+counts[idx]+"回";
+        if(c.lastMeta!==meta){ c.meta.textContent=meta; c.lastMeta=meta; }
+      });
+      setText(badgeDir,"方向: 5（ニュートラル）");
+      badgeSocdH.className="badge"; badgeSocdV.className="badge";
+      badgeLive.className="badge"; setText(badgeLive,"入力待ち");
+      badgeMapping.hidden=true;
+      buildCards(BTN_NAMES.length);
+      buildAxisRows(4);
+      receivedInput=false;
+      if(rawBox._t!=="none"){ rawBox.textContent="未接続"; rawBox._t="none"; }
+      lastSnapshot=null;
+      prevPadKey=null;
+      return;
+    }
+
+    /* connected */
+    connDot.className="dot on";
+    setText(connText,"接続中");
+    setText(padIdEl, "#"+pad.index+"  "+pad.id+(pad.mapping==="standard" ? "  [standard]" : "  [mapping: "+(pad.mapping||"なし")+"]"));
+    emptyNote.style.display="none";
+
+    if(padHasInput(pad, dz)){ receivedInput=true; awaitingInput=false; }
+    if(receivedInput){
+      badgeLive.className="badge live"; setText(badgeLive,"入力受信中");
+    }else if(awaitingInput && now-awaitingSince>600){
+      // Recognised but no data yet: the browser only streams input to a
+      // focused page after a button press, which replugging often breaks.
+      badgeLive.className="badge warn";
+      setText(badgeLive,"入力待ち：ページをクリックしてボタンを押してください");
+    }else{
+      badgeLive.className="badge"; setText(badgeLive,"入力待ち");
+    }
+
+    var canVibrate = !!(pad.vibrationActuator && pad.vibrationActuator.playEffect);
+    vibWeak.disabled=!canVibrate; vibStrong.disabled=!canVibrate;
+    setText(vibHint, canVibrate ? "450ms振動します" : "このパッド／ブラウザは振動非対応");
+
+    var buttons=pad.buttons||[], axes=pad.axes||[];
+    function btn(i){ return buttons[i] || {pressed:false, touched:false, value:0}; }
+    function axis(i){ return (typeof axes[i]==="number") ? axes[i] : 0; }
+
+    // Match the display to this pad's shape: all of its buttons and axes,
+    // and say plainly when it is not using the standard mapping (button
+    // positions in the diagram are then best-effort by index).
+    buildCards(Math.max(buttons.length, 1));
+    buildAxisRows(axes.length);
+    badgeMapping.hidden=false;
+    if(pad.mapping==="standard"){
+      badgeMapping.className="badge";
+      setText(badgeMapping,"標準マッピング");
+    }else{
+      badgeMapping.className="badge warn";
+      setText(badgeMapping,"非標準マッピング（ボタンは番号順に表示）");
+    }
+
+    /* edge detection + history */
+    var pressedNow=[];
+    for(var b=0;b<buttons.length;b++){
+      var pr=!!buttons[b].pressed;
+      if(pr && !prevPressed[b]){
+        counts[b]++;
+        var nm=BTN_NAMES[b]||("#"+b);
+        pressedNow.push(nm);
+        addLog(nm+" 押下", "down");
+      }else if(!pr && prevPressed[b]){
+        addLog((BTN_NAMES[b]||("#"+b))+" 離上", "up");
+      }
+      prevPressed[b]=pr;
+    }
+
+    /* direction */
+    var src=dirSource.value;
+    var dUp=btn(12).pressed, dDown=btn(13).pressed, dLeft=btn(14).pressed, dRight=btn(15).pressed;
+    if(pad.mapping!=="standard"){
+      // Non-standard pads often report the d-pad as axes instead of buttons
+      // 12-15: axes[6]/axes[7] as -1/0/1, or a hat switch on axes[9] with
+      // stepped values (-1=up, -0.714=up-right, …, 1=up-left, >1=neutral).
+      if(axes.length>7){
+        if(axis(6)<-0.5) dLeft=true; else if(axis(6)>0.5) dRight=true;
+        if(axis(7)<-0.5) dUp=true; else if(axis(7)>0.5) dDown=true;
+      }
+      if(axes.length>9 && axis(9)>=-1.01 && axis(9)<=1.01){
+        var hat=Math.round((axis(9)+1)/0.285714); // 0=up … 7=up-left, clockwise
+        if(hat>=0 && hat<=7 && Math.abs(axis(9)-(-1+hat*0.285714))<0.08){
+          if(hat===7||hat===0||hat===1) dUp=true;
+          if(hat===1||hat===2||hat===3) dRight=true;
+          if(hat===3||hat===4||hat===5) dDown=true;
+          if(hat===5||hat===6||hat===7) dLeft=true;
+        }
+      }
+    }
+    var lx=axis(0), ly=axis(1), rx=axis(2), ry=axis(3);
+    var sUp=ly<-dz, sDown=ly>dz, sLeft=lx<-dz, sRight=lx>dz;
+    var up = src==="dpad"?dUp : src==="stick"?sUp : (dUp||sUp);
+    var down = src==="dpad"?dDown : src==="stick"?sDown : (dDown||sDown);
+    var left = src==="dpad"?dLeft : src==="stick"?sLeft : (dLeft||sLeft);
+    var right = src==="dpad"?dRight : src==="stick"?sRight : (dRight||sRight);
+    var socdH=left&&right, socdV=up&&down;
+    var dx=(right?1:0)-(left?1:0), dy=(up?1:0)-(down?1:0);
+    var dir = dy>0 ? (dx<0?7:dx>0?9:8) : dy<0 ? (dx<0?1:dx>0?3:2) : (dx<0?4:dx>0?6:5);
+
+    var dirButtons=pressedNow.filter(function(n){ return n.indexOf("十字")!==0; });
+    if(dir!==prevDir || dirButtons.length){
+      if(!(dir===5 && dirButtons.length===0 && prevDir===5)){
+        addChip(dir, dirButtons);
+      }
+    }
+    prevDir=dir;
+
+    setText(badgeDir,"方向: "+dir+"（"+ARROWS[dir]+"）");
+    badgeDir.className="badge"+(dir!==5?" live":"");
+    badgeSocdH.className="badge"+(socdH?" warn":"");
+    badgeSocdV.className="badge"+(socdV?" warn":"");
+    llDirs.left.classList.toggle("on", left);
+    llDirs.right.classList.toggle("on", right);
+    llDirs.up.classList.toggle("on", up);
+    llDirs.down.classList.toggle("on", down);
+
+    /* pad diagram + leverless buttons */
+    svgBtns.forEach(function(el){
+      var idx=parseInt(el.getAttribute("data-btn"),10);
+      el.classList.toggle("on", !!btn(idx).pressed);
+    });
+    $("svgTrig6").style.setProperty("--v", btn(6).value);
+    $("svgTrig7").style.setProperty("--v", btn(7).value);
+    $("stickL").setAttribute("transform","translate("+(clamp(lx,-1,1)*20).toFixed(1)+" "+(clamp(ly,-1,1)*20).toFixed(1)+")");
+    $("stickR").setAttribute("transform","translate("+(clamp(rx,-1,1)*17).toFixed(1)+" "+(clamp(ry,-1,1)*17).toFixed(1)+")");
+
+    /* sticks */
+    var magL=Math.sqrt(lx*lx+ly*ly), magR=Math.sqrt(rx*rx+ry*ry);
+    if(magL>maxMagL) maxMagL=magL;
+    if(magR>maxMagR) maxMagR=magR;
+    trailL.push({x:lx,y:ly}); if(trailL.length>36) trailL.shift();
+    trailR.push({x:rx,y:ry}); if(trailR.length>36) trailR.shift();
+    drawPlot($("plotL"),lx,ly,trailL,dz,magL>dz);
+    drawPlot($("plotR"),rx,ry,trailR,dz,magR>dz);
+    stickReadout(readL,"L",lx,ly,maxMagL,dz);
+    stickReadout(readR,"R",rx,ry,maxMagR,dz);
+
+    /* triggers */
+    barLT.style.width=(btn(6).value*100).toFixed(1)+"%";
+    barRT.style.width=(btn(7).value*100).toFixed(1)+"%";
+    setText(valLT, btn(6).value.toFixed(3)+" / "+Math.round(btn(6).value*255));
+    setText(valRT, btn(7).value.toFixed(3)+" / "+Math.round(btn(7).value*255));
+
+    /* extra axes */
+    axisRows.forEach(function(r, i){
+      var v=clamp(axis(i+4),-1,1);
+      r.bar.style.left = v<0 ? (50+v*50)+"%" : "50%";
+      r.bar.style.width = Math.abs(v*50)+"%";
+      setText(r.val, axis(i+4).toFixed(3));
+    });
+
+    /* button cards */
+    cards.forEach(function(c, idx){
+      var bt=btn(idx);
+      c.root.classList.toggle("on", !!bt.pressed);
+      c.bar.style.width=(bt.value*100).toFixed(1)+"%";
+      var meta="value "+bt.value.toFixed(3)+" ・ "+counts[idx]+"回";
+      if(c.lastMeta!==meta){ c.meta.textContent=meta; c.lastMeta=meta; }
+    });
+
+    /* raw */
+    var axesStr=Array.prototype.map.call(axes,function(a,i){ return "axes["+i+"]="+a.toFixed(4); }).join("  ");
+    var btnStr=Array.prototype.map.call(buttons,function(bt,i){
+      return "#"+i+"="+(bt.pressed?"1":"0")+"/"+bt.value.toFixed(2);
+    }).join("  ");
+    var rawHtml='<span class="k">id</span> '+escapeHtml(pad.id)+'<br>'+
+      '<span class="k">index</span> '+pad.index+'　<span class="k">mapping</span> '+(pad.mapping||"(なし)")+
+      '　<span class="k">buttons</span> '+buttons.length+'　<span class="k">axes</span> '+axes.length+'<br>'+
+      '<span class="k">timestamp</span> '+Math.round(pad.timestamp)+' ms<br>'+
+      '<span class="k">axes</span> '+(axesStr||"(なし)")+'<br>'+
+      '<span class="k">buttons</span> '+(btnStr||"(なし)");
+    if(rawBox._t!==rawHtml){ rawBox.innerHTML=rawHtml; rawBox._t=rawHtml; }
+
+    lastSnapshot={
+      id:pad.id, index:pad.index, mapping:pad.mapping||null,
+      direction:dir, socd:{horizontal:socdH, vertical:socdV},
+      axes:Array.prototype.slice.call(axes),
+      xinputAxes:{LX:xinputAxis(lx), LY:xinputAxis(-ly), RX:xinputAxis(rx), RY:xinputAxis(-ry)},
+      triggers:{LT:Math.round(btn(6).value*255), RT:Math.round(btn(7).value*255)},
+      buttons:Array.prototype.map.call(buttons,function(bt,i){
+        return {index:i, name:BTN_NAMES[i]||null, pressed:!!bt.pressed, value:bt.value, pressCount:counts[i]};
+      })
+    };
+  }
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g,function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];
+    });
+  }
+
+  if(!navigator.getGamepads){
+    connText.textContent="非対応ブラウザ";
+    padIdEl.textContent="このブラウザは Gamepad API に対応していません。Chrome / Edge で開いてください。";
+    emptyNote.querySelector("strong").textContent="Gamepad API 非対応のブラウザです";
+    emptyNote.querySelector("span").textContent="Chrome / Edge など、Gamepad API に対応したブラウザで開いてください。";
+  }
+  startLoop();
+})();
+</script>
+</body>
+</html>
